@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fotka</string>
+    <string name="widget_name">Fotka</string>
+    <string name="hint">Klepnutím vyberte fotku</string>
+    <string name="pick_title">Vyberte fotku</string>
+    <string name="no_gallery">V telefonu není aplikace pro výběr fotek.</string>
+    <string name="load_failed">Fotku se nepodařilo načíst.</string>
+    <string name="info_title">Widget s fotkou</string>
+    <string name="info_steps">Přidání na plochu:\n\n1. Podržte prst na prázdném místě plochy (na starších telefonech také tlačítko Menu → Přidat, nebo seznam aplikací → záložka Widgety).\n2. Vyberte Widgety a najděte widget Fotka.\n3. Přetáhněte ho na plochu.\n4. Otevře se galerie, vyberte fotku.\n\nVýměna fotky: klepněte na widget.\nVelikost: widget podržte a táhněte za okraje (Android 3.1 a novější).</string>
+    <string name="add_widget">Přidat widget na plochu</string>
+</resources>

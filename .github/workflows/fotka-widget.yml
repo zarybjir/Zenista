@@ -1,0 +1,61 @@
+# Sestavení APK widgetu Fotka (složka fotka-widget). Spustí se při každém
+# pushi, který mění fotka-widget/, na libovolné větvi.
+# Se secrets ZENISTA_* (stejné jako u Ženisty) vznikne podepsaná release APK,
+# jinak debug APK. Tag "fotka-v1.0" navíc vytvoří GitHub Release.
+name: Build Fotka widget
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["fotka-widget/**", ".github/workflows/fotka-widget.yml"]
+    tags: ["fotka-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fotka-widget
+    env:
+      KS_B64: ${{ secrets.ZENISTA_KEYSTORE_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Keystore
+        if: env.KS_B64 != ''
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ZENISTA_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          ZENISTA_KEYSTORE_PASSWORD: ${{ secrets.ZENISTA_KEYSTORE_PASSWORD }}
+          ZENISTA_KEY_ALIAS: ${{ secrets.ZENISTA_KEY_ALIAS }}
+          ZENISTA_KEY_PASSWORD: ${{ secrets.ZENISTA_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          TASK=assembleDebug
+          if [ -n "${ZENISTA_KEYSTORE:-}" ]; then TASK=assembleRelease; fi
+          ./gradlew --no-daemon --console=plain "$TASK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fotka-widget-apk
+          path: fotka-widget/app/build/outputs/apk/**/*.apk
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/fotka-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: fotka-widget/app/build/outputs/apk/**/*.apk
