@@ -39,6 +39,7 @@ object CodeTools {
         "CODE_93" -> "Code 93"
         "DATA_MATRIX" -> "Data Matrix"
         "PDF_417" -> "PDF417"
+        "AZTEC" -> "Aztec"
         "UPC_A" -> "UPC-A"
         "UPC_E" -> "UPC-E"
         null -> ""
@@ -138,6 +139,43 @@ object CodeTools {
                 } finally {
                     reader.reset()
                 }
+            }
+        }
+        return decodeTiles(reader, bmp)
+    }
+
+    /**
+     * Aztec and Data Matrix detectors look around the image centre, so a code in a corner of a
+     * ticket page is missed. Search overlapping sections (2x2, then 3x3) of the image.
+     */
+    private fun decodeTiles(reader: MultiFormatReader, bmp: Bitmap): Result? {
+        val longest = maxOf(bmp.width, bmp.height)
+        val base = if (longest <= 1600) bmp else {
+            val f = 1600f / longest
+            Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * f).roundToInt()), maxOf(1, (bmp.height * f).roundToInt()), true)
+        }
+        val source = luminance(base)
+        val w = base.width
+        val h = base.height
+        if (base !== bmp) base.recycle()
+        for ((win, step) in listOf(0.6f to 0.4f, 0.45f to 0.275f)) {
+            var ty = 0f
+            while (ty + win <= 1.0001f) {
+                var tx = 0f
+                while (tx + win <= 1.0001f) {
+                    val left = (tx * w).toInt()
+                    val top = (ty * h).toInt()
+                    val tile = source.crop(left, top, minOf(w - left, (win * w).toInt()), minOf(h - top, (win * h).toInt()))
+                    try {
+                        return reader.decodeWithState(BinaryBitmap(HybridBinarizer(tile)))
+                    } catch (e: ReaderException) {
+                        // next tile
+                    } finally {
+                        reader.reset()
+                    }
+                    tx += step
+                }
+                ty += step
             }
         }
         return null
