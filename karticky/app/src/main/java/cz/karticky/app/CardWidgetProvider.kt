@@ -18,6 +18,10 @@ class CardWidgetProvider : AppWidgetProvider() {
         for (id in appWidgetIds) update(context, manager, id)
     }
 
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle) {
+        update(context, manager, appWidgetId)
+    }
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         for (id in appWidgetIds) CardStore.setWidgetCard(context, id, null)
     }
@@ -58,7 +62,11 @@ class CardWidgetProvider : AppWidgetProvider() {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             if (card != null && bitmap != null) {
                 views.setViewVisibility(R.id.widget_image, View.VISIBLE)
-                views.setViewVisibility(R.id.widget_name, if (card.name.isBlank()) View.GONE else View.VISIBLE)
+                // In a 1x1 widget the label would take the space of the code.
+                val opts = manager.getAppWidgetOptions(widgetId)
+                val heightDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                val showName = card.name.isNotBlank() && heightDp >= 100
+                views.setViewVisibility(R.id.widget_name, if (showName) View.VISIBLE else View.GONE)
                 views.setViewVisibility(R.id.widget_message, View.GONE)
                 views.setImageViewBitmap(R.id.widget_image, bitmap)
                 views.setTextViewText(R.id.widget_name, card.name)
@@ -74,7 +82,7 @@ class CardWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_message, View.VISIBLE)
                 views.setTextViewText(
                     R.id.widget_message,
-                    context.getString(if (cardId == null) R.string.widget_empty else R.string.widget_missing)
+                    context.getString(if (cardId == null) R.string.widget_empty else R.string.widget_missing_short)
                 )
                 val pick = Intent(context, WidgetConfigActivity::class.java)
                     .setData(Uri.parse("karticky://pick/$widgetId"))

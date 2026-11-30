@@ -40,15 +40,21 @@ open class MainActivity : Activity() {
         emptyView = findViewById(R.id.empty)
         listView.adapter = adapter
 
-        findViewById<View>(R.id.btn_gallery).setOnClickListener { pickFromGallery() }
-        findViewById<View>(R.id.btn_camera).setOnClickListener { takePhoto() }
+        findViewById<View>(R.id.btn_add).setOnClickListener { showAddMenu() }
 
         listView.setOnItemClickListener { _, _, pos, _ -> onCardClick(cards[pos]) }
         listView.setOnItemLongClickListener { _, _, pos, _ -> showCardMenu(cards[pos]); true }
 
         if (pickMode) findViewById<View>(R.id.pick_hint).visibility = View.VISIBLE
 
+        // The camera app may push this activity out of memory on old phones.
+        cameraRecognize = savedInstanceState?.getBoolean(STATE_CAMERA_RECOGNIZE, true) ?: true
         if (savedInstanceState == null) handleShare(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_CAMERA_RECOGNIZE, cameraRecognize)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -79,18 +85,43 @@ open class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- adding
 
-    private fun pickFromGallery() {
-        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+    private var cameraRecognize = true
+
+    private fun showAddMenu() {
+        val items = arrayOf(
+            getString(R.string.add_code_gallery),
+            getString(R.string.add_code_camera),
+            getString(R.string.add_photo_gallery),
+            getString(R.string.add_photo_camera),
+            getString(R.string.add_pdf),
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.add_title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> pick("image/*", REQ_GALLERY_CODE)
+                    1 -> takePhoto(recognize = true)
+                    2 -> pick("image/*", REQ_GALLERY_PHOTO)
+                    3 -> takePhoto(recognize = false)
+                    4 -> pick("application/pdf", REQ_PDF)
+                }
+            }
+            .show()
+    }
+
+    private fun pick(type: String, request: Int) {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType(type).addCategory(Intent.CATEGORY_OPENABLE)
         try {
-            startActivityForResult(i, REQ_GALLERY)
+            startActivityForResult(i, request)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.load_failed, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.no_picker, Toast.LENGTH_LONG).show()
         }
     }
 
     private fun cameraFile(): File = File(File(cacheDir, "camera").apply { mkdirs() }, "photo.jpg")
 
-    private fun takePhoto() {
+    private fun takePhoto(recognize: Boolean) {
+        cameraRecognize = recognize
         val file = cameraFile().apply { delete() }
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
         val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
@@ -108,10 +139,12 @@ open class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         when (requestCode) {
-            REQ_GALLERY -> data?.data?.let { process(it) }
+            REQ_GALLERY_CODE -> data?.data?.let { processImage(it, recognize = true) }
+            REQ_GALLERY_PHOTO -> data?.data?.let { processImage(it, recognize = false) }
+            REQ_PDF -> data?.data?.let { processPdf(it) }
             REQ_CAMERA -> {
                 val f = cameraFile()
-                if (f.exists() && f.length() > 0) process(Uri.fromFile(f))
+                if (f.exists() && f.length() > 0) processImage(Uri.fromFile(f), cameraRecognize)
             }
         }
     }
@@ -120,18 +153,21 @@ open class MainActivity : Activity() {
         if (intent?.action != Intent.ACTION_SEND) return
         @Suppress("DEPRECATION")
         val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
-        process(uri)
+        if (intent.type == "application/pdf") processPdf(uri) else processImage(uri, recognize = true)
     }
 
     private class Processed(
-        val photo: Bitmap,
+        val image: Bitmap,
+        val recognize: Boolean,
         val text: String?,
         val format: String?,
         val rendered: Bitmap?,
+        val name: String = "",
     )
 
+    /** Runs [task] off the UI thread behind a progress dialog, then calls [done] with its result. */
     @Suppress("DEPRECATION")
-    private fun process(uri: Uri) {
+    private fun <T> inBackground(task: () -> T?, done: (T) -> Unit) {
         val progress = ProgressDialog(this).apply {
             setMessage(getString(R.string.processing))
             setCancelable(false)
@@ -139,14 +175,7 @@ open class MainActivity : Activity() {
         }
         Thread {
             val result = try {
-                // RGB_565 halves the memory of a 13 MP photo; plenty for code recognition.
-                val photo = CodeTools.loadBitmap(this, uri, 3000, Bitmap.Config.RGB_565)
-                if (photo == null) null else {
-                    val found = CodeTools.decode(photo)
-                    val small = CodeTools.fit(photo, 1600)
-                    val rendered = found?.let { CodeTools.render(it.text, it.barcodeFormat) }
-                    Processed(small, found?.text, found?.barcodeFormat?.name, rendered)
-                }
+                task()
             } catch (e: Throwable) { // OutOfMemoryError included: old phones have little RAM
                 null
             }
@@ -154,37 +183,69 @@ open class MainActivity : Activity() {
                 if (isFinishing) return@runOnUiThread
                 progress.dismiss()
                 if (result == null) Toast.makeText(this, R.string.load_failed, Toast.LENGTH_LONG).show()
-                else showAddDialog(result)
+                else done(result)
             }
         }.start()
+    }
+
+    private fun analyze(image: Bitmap, recognize: Boolean, name: String = ""): Processed {
+        val found = if (recognize) CodeTools.decode(image) else null
+        val stored = CodeTools.fit(image, STORE_MAX_SIDE)
+        val rendered = found?.let { CodeTools.render(it.text, it.barcodeFormat) }
+        return Processed(stored, recognize, found?.text, found?.barcodeFormat?.name, rendered, name)
+    }
+
+    private fun processImage(uri: Uri, recognize: Boolean) {
+        inBackground({
+            // RGB_565 halves the memory of a 13 MP photo; plenty for code recognition.
+            CodeTools.loadBitmap(this, uri, if (recognize) 3000 else STORE_MAX_SIDE, Bitmap.Config.RGB_565)
+                ?.let { analyze(it, recognize) }
+        }) { showAddDialog(it) }
+    }
+
+    private fun processPdf(uri: Uri) {
+        inBackground({ PdfTools.open(this, uri) }) { pdf ->
+            if (pdf.pageCount <= 1) {
+                renderPdfPage(pdf, 0)
+            } else {
+                val pages = Array(pdf.pageCount) { getString(R.string.pdf_page, it + 1) }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.pdf_pick_page)
+                    .setItems(pages) { _, which -> renderPdfPage(pdf, which) }
+                    .show()
+            }
+        }
+    }
+
+    private fun renderPdfPage(pdf: PdfTools.Doc, page: Int) {
+        inBackground({ PdfTools.render(pdf, page, 2400)?.let { analyze(it, recognize = true, name = pdf.name) } }) {
+            showAddDialog(it)
+        }
     }
 
     private fun showAddDialog(p: Processed) {
         val view = LayoutInflater.from(this).inflate(R.layout.dialog_add, null)
         val preview = view.findViewById<ImageView>(R.id.preview)
         val status = view.findViewById<TextView>(R.id.status)
-        val usePhoto = view.findViewById<CheckBox>(R.id.use_photo)
+        val useWhole = view.findViewById<CheckBox>(R.id.use_photo)
         val name = view.findViewById<EditText>(R.id.name)
+        name.setText(p.name)
 
         val label = CodeTools.label(p.format)
+        preview.setImageBitmap(p.image)
+        useWhole.visibility = View.GONE
         when {
+            !p.recognize -> status.text = getString(R.string.photo_only)
             p.rendered != null -> {
                 status.text = getString(R.string.found_code, label, p.text)
                 preview.setImageBitmap(p.rendered)
-                usePhoto.setOnCheckedChangeListener { _, checked ->
-                    preview.setImageBitmap(if (checked) p.photo else p.rendered)
+                useWhole.visibility = View.VISIBLE
+                useWhole.setOnCheckedChangeListener { _, checked ->
+                    preview.setImageBitmap(if (checked) p.image else p.rendered)
                 }
             }
-            p.text != null -> {
-                status.text = getString(R.string.found_unwritable, label, p.text)
-                preview.setImageBitmap(p.photo)
-                usePhoto.visibility = View.GONE
-            }
-            else -> {
-                status.text = getString(R.string.not_found)
-                preview.setImageBitmap(p.photo)
-                usePhoto.visibility = View.GONE
-            }
+            p.text != null -> status.text = getString(R.string.found_unwritable, label, p.text)
+            else -> status.text = getString(R.string.not_found)
         }
 
         AlertDialog.Builder(this)
@@ -192,10 +253,10 @@ open class MainActivity : Activity() {
             .setPositiveButton(R.string.save) { _, _ ->
                 val title = name.text.toString().trim()
                     .ifEmpty { getString(R.string.default_name, CardStore.all(this).size + 1) }
-                val useRendered = p.rendered != null && !usePhoto.isChecked
+                val useRendered = p.rendered != null && !useWhole.isChecked
                 val card = CardStore.add(
                     this, title, p.text, p.format,
-                    if (useRendered) p.rendered!! else p.photo,
+                    if (useRendered) p.rendered!! else p.image,
                     asPng = useRendered,
                 )
                 onCardAdded(card)
@@ -286,7 +347,13 @@ open class MainActivity : Activity() {
     }
 
     companion object {
-        private const val REQ_GALLERY = 1
+        private const val REQ_GALLERY_CODE = 1
         private const val REQ_CAMERA = 2
+        private const val REQ_GALLERY_PHOTO = 3
+        private const val REQ_PDF = 4
+        private const val STATE_CAMERA_RECOGNIZE = "camera_recognize"
+
+        /** Stored images keep enough detail to zoom into a ticket. */
+        private const val STORE_MAX_SIDE = 2000
     }
 }

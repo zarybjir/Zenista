@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.TextView
 
 /** Full-screen code on white background with maximum brightness, for scanning at the checkout. */
@@ -31,10 +30,11 @@ class ShowCardActivity : Activity() {
         code.text = card.text ?: ""
         code.visibility = if (card.text.isNullOrEmpty() || card.text.length > 60) View.GONE else View.VISIBLE
 
+        // Codes are crisp at screen size; whole pages keep extra detail for zooming.
         val dm = resources.displayMetrics
-        val image = findViewById<ImageView>(R.id.image)
-        image.setImageBitmap(CardStore.loadImage(this, card, maxOf(dm.widthPixels, dm.heightPixels)))
-        image.setOnClickListener { finish() }
+        val screen = maxOf(dm.widthPixels, dm.heightPixels)
+        findViewById<ZoomImageView>(R.id.image)
+            .setImageBitmap(CardStore.loadImage(this, card, if (card.text == null) maxOf(screen, 2000) else screen))
 
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
