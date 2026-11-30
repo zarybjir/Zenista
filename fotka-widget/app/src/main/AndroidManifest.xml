@@ -17,7 +17,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Spustí se při umístění widgetu na plochu a při klepnutí na widget: otevře galerii. -->
+        <!-- Spustí se při umístění widgetu na plochu a z prohlížení tlačítkem Vyměnit fotku: otevře galerii. -->
         <activity
             android:name=".PickPhotoActivity"
             android:exported="true"
@@ -28,6 +28,14 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <!-- Klepnutí na widget: fotka přes celou obrazovku. -->
+        <activity
+            android:name=".ViewPhotoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <receiver
             android:name=".PhotoWidgetProvider"

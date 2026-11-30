@@ -38,8 +38,9 @@ public class PhotoWidgetProvider extends AppWidgetProvider {
             views.setViewVisibility(R.id.hint, View.VISIBLE);
         }
 
-        // Klepnutí na widget otevře galerii a umožní fotku vyměnit.
-        Intent pick = new Intent(ctx, PickPhotoActivity.class)
+        // Klepnutí na widget: s fotkou ji zobrazí přes celou obrazovku, bez fotky otevře galerii.
+        Class<?> target = f.exists() ? ViewPhotoActivity.class : PickPhotoActivity.class;
+        Intent pick = new Intent(ctx, target)
                 .setData(Uri.parse("fotka://widget/" + id))
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

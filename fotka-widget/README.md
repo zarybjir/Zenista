@@ -10,7 +10,7 @@ nepoužívá žádné knihovny ani oprávnění.
    (Na některých starých telefonech: tlačítko Menu → Přidat → Widgety, nebo seznam aplikací → záložka Widgety.)
 3. Otevře se galerie, vyberte fotku.
 
-Klepnutím na widget se fotka vymění. Widgetů může být na ploše víc, každý s jinou fotkou.
+Klepnutím na widget se fotka zobrazí přes celou obrazovku; vyměnit ji jde tlačítkem **Vyměnit fotku** dole. Widgetů může být na ploše víc, každý s jinou fotkou.
 Velikost widgetu lze měnit od Androidu 3.1 (podržet widget a táhnout za okraje).
 
 Aplikace si ukládá zmenšenou kopii fotky (delší strana 1024 px), takže widget
